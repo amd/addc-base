@@ -27,6 +27,12 @@ not reparse serialized JSON or apply separate precedence rules. Any deliberate
 schema change requires updated golden/schema tests, API fixtures, and a corpus
 difference classification before release.
 
+## MCA error location (schema 3.6.0)
+
+- `event_report.error_location.socket_id` is the physical socket ID. It is
+  `null` when the decoder does not know it.
+- `event_report.error_location.socket` does not change.
+
 ## CPER header and FRU identity (schema 3.5.0)
 
 AMD in-band CPER records (written by the amdgpu driver) and out-of-band

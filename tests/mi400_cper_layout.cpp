@@ -140,7 +140,9 @@ Bytes crashdumpBody(uint64_t break_event = UINT64_C(0x00000800200021bf))
 
 // Scale Up: 1 error info, a telemetry buffer, a 16-byte event, an 8-byte
 // event and a context of an unknown type.
-Bytes scaleUpBody()
+// Version 2.1.0.0 by default. Without valid bit 8 the version is 2.0.0.0.
+Bytes scaleUpBody(uint64_t info_valid_bits = 0x160U,
+                  uint32_t version = 0x02010000U)
 {
     Bytes b(72U + 64U + (16U + 48U) + (16U + 16U) + (16U + 16U) + 16U, 0U);
     putU64(b, 0U, (1U << 15U) | (1U << 16U) | (1U << 17U));
@@ -149,8 +151,8 @@ Bytes scaleUpBody()
     putU32(b, 68U, 4U);
     // Offset 48 is reserved and must be ignored.
     putGuid(b, 72U, kScaleUpGuid);
-    putU64(b, 88U, 0x160U);
-    putU32(b, 96U, 0x00000102U);
+    putU64(b, 88U, info_valid_bits);
+    putU32(b, 96U, version);
     putStr(b, 104U, "102-G43201-0C");
     putStr(b, 120U, "55");
     putStr(b, 128U, "17300000");
@@ -170,6 +172,7 @@ Bytes scaleUpBody()
     putU16(b, ctx, 1U);
     putU16(b, ctx + 2U, 16U);
     putU64(b, ctx + 8U, UINT64_C(0x1122334455667790));
+    // NETPORT bitmask, station 0x15, NetPorts 2 and 3 NOT_CONFIGURED.
     const uint8_t event[16] = {0x01, 0x1A, 0xC6, 0x15, 0xF0};
     std::memcpy(b.data() + ctx + 16U, event, sizeof(event));
     ctx += 16U + 16U;
@@ -426,6 +429,58 @@ void checkCrashdumpPipeline()
           "PLDM_BNDL output");
 }
 
+nlohmann::json scaleUpContexts(const Bytes& body)
+{
+    const auto ir = addc::cper::cper_to_ir(
+        record(kPlatformEventGuid, 0U, {{kScaleUpGuid, body}}));
+    return ir["sections"][0]["AmdMi450ScaleUp"]["scaleUpContextStructures"];
+}
+
+// The Event Data Format Version selects the event format (Table 7.17).
+void checkScaleUpEventVersions()
+{
+    const nlohmann::json netport = {
+        {"eventId", 1},
+        {"eventSeq", 0x1A},
+        {"telemetrySeq", 0xC6},
+        {"stationId", 0x15},
+        {"netportStatus", {0, 0, 3, 3, 0, 0, 0, 0}},
+    };
+    // Valid bit 8 clear: version 2.0.0.0, the version field is ignored.
+    for (const auto& body :
+         {scaleUpBody(0x60U, 0x02010000U), scaleUpBody(0x160U, 0x02000000U)})
+    {
+        const auto contexts = scaleUpContexts(body);
+        check(contexts[1].value("ualoeEvent", nlohmann::json{}) == netport,
+              "Version 2.0.0.0 NETPORT bitmask event follows Table 7.25");
+        check(!contexts[2].contains("ualoeEvent"),
+              "Version 2.0.0.0 does not decode an 8-byte event");
+    }
+
+    // STATION bitmask: station n is at bits [24+2n+1:24+2n] of the event.
+    Bytes station = scaleUpBody(0x60U);
+    const std::size_t event = 136U + 64U + 16U;
+    const uint8_t mask[16] = {0x00, 0x02, 0x03, 0x40, 0x02, 0x00, 0x00, 0x00,
+                              0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0};
+    std::memcpy(station.data() + event, mask, sizeof(mask));
+    const auto parsed = scaleUpContexts(station)[1]["ualoeEvent"];
+    const auto& status = parsed["stationStatus"];
+    check(parsed.value("eventId", 1U) == 0U &&
+              parsed.value("eventSeq", 0U) == 2U &&
+              parsed.value("telemetrySeq", 0U) == 3U &&
+              !parsed.contains("stationId") && status.size() == 52U &&
+              status[0] == 0 && status[3] == 1 && status[4] == 2 &&
+              status[5] == 0 && status[51] == 3,
+          "Version 2.0.0.0 STATION bitmask event follows Table 7.24");
+
+    // A version that ADDC does not know: no event format is assumed.
+    const auto unknown = scaleUpContexts(scaleUpBody(0x160U, 0x02020000U));
+    check(!unknown[1].contains("ualoeEvent") &&
+              !unknown[2].contains("ualoeEvent") &&
+              unknown[1].contains("data") && unknown[2].contains("data"),
+          "An unknown Event Data Format Version keeps the event raw");
+}
+
 void checkScaleUpPipeline()
 {
     const auto bytes =
@@ -447,9 +502,9 @@ void checkScaleUpPipeline()
               info["validBits"].value("eventDataFormatVersionValid", false) &&
               info["validBits"].value("reservedBits", "") ==
                   "0x0000000000000000" &&
-              info.value("eventDataFormatVersion", "") == "0x00000102" &&
+              info.value("eventDataFormatVersion", "") == "0x02010000" &&
               info.value("redfishEventLogId", "") == "17300000",
-          "Scale Up Error Info follows SCALEUP.2");
+          "Scale Up Error Info follows Table 7.15");
     check(contexts.size() == 4U &&
               contexts[0].value("relativeToErr", 0) == -1 &&
               contexts[0].value("timestamp", "") == "0x1122334455667788" &&
@@ -468,16 +523,17 @@ void checkScaleUpPipeline()
                   "AQAABAAAAAA=" &&
               contexts[0]["ualoeTelemetry"].value("categoryData", "") ==
                   "EQAAAAAAAAAiAAAAAAAAAA==",
-          "UALoE telemetry buffer follows Table 7.22");
+          "UALoE telemetry buffer follows Table 7.26");
     check(!contexts[1].contains("ualoeEvent") && contexts[1].contains("data"),
-          "UALoE event that is not 8 bytes is not decoded");
+          "Version 2.1.0.0 does not decode a 16-byte event");
     const nlohmann::json netport = {
         {"eventId", 1},      {"eventSeq", 0x1A}, {"telemetrySeq", 0xC6},
         {"stationId", 0x15}, {"netportId", 1},   {"state", 0},
         {"prevState", 1},
     };
     check(contexts[2]["ualoeEvent"] == netport && contexts[2].contains("data"),
-          "UALoE NETPORT_SINGLE event follows Table 7.19");
+          "UALoE NETPORT_SINGLE event follows Table 7.20");
+    checkScaleUpEventVersions();
 
     const auto events = decodeAll(bytes);
     const auto* event = findEvent(events, "scaleup_event");
@@ -519,7 +575,7 @@ void checkScaleUpPipeline()
     }
     check(scaleup_events == 3U, "Unknown Scale Up context types are skipped");
     check(event->firmware.value("event_data_format_version", "") ==
-              "0x00000102",
+              "0x02010000",
           "Scale Up Event Data Format Version");
     check(event->firmware["pldm_bundle"].value("build_type", 0U) == 7U,
           "PLDM_BNDL output");

@@ -178,5 +178,33 @@ int main()
         }
     }
 
+    // DPC (bit 10) and flit logging (bit 11) with revision 0, as the Full
+    // BERT caller passes: the validity flags agree with the emitted data.
+    {
+        std::vector<uint8_t> ext(362U, 0U);
+        putU32(ext, 0U, 0xC00U);
+        ext[208U] = 0xABU;
+        putU16(ext, 300U, 1U);
+        const auto ej = parse(ext);
+        const auto er = addc::decoder::decode_pcie(ej, 0U);
+        if (er.validation["dpc_info_valid"] != true ||
+            er.validation["flit_logging_info_valid"] != true ||
+            !er.data_array.contains("dpc_info") ||
+            er.data_array["flit_logging_depth"] != "0x0001")
+        {
+            return 13;
+        }
+        // Bit 10 only: DPC is valid and emitted, flit is neither.
+        putU32(ext, 0U, 0x400U);
+        const auto dr = addc::decoder::decode_pcie(parse(ext), 0U);
+        if (dr.validation["dpc_info_valid"] != true ||
+            dr.validation["flit_logging_info_valid"] != false ||
+            !dr.data_array.contains("dpc_info") ||
+            dr.data_array.contains("flit_logging_depth"))
+        {
+            return 14;
+        }
+    }
+
     return 0;
 }

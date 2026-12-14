@@ -1,5 +1,6 @@
 // Copyright (c) Advanced Micro Devices, Inc., or its affiliates.
 // SPDX-License-Identifier: MIT
+#include "addc/mca/decoder.hpp"
 #include "addc/pipeline/mtl_decoder.hpp"
 #include "addc/pipeline/output.hpp"
 
@@ -75,6 +76,28 @@ int main()
     if (json[addc::kDiagnosticsKey][0]["code"] != "parser_recovery")
     {
         return 5;
+    }
+
+    // socket_id is always present; null when not set.
+    addc::mca::DecodedMca mca;
+    auto mca_json = addc::mca::to_json(mca);
+    if (!mca_json["error_location"].contains("socket_id") ||
+        !mca_json["error_location"]["socket_id"].is_null())
+    {
+        return 10;
+    }
+    mca.location = addc::mca::ErrorLocation{
+        .socket = 2U,
+        .socket_id = 5U,
+        .die = std::nullopt,
+        .cpu = std::nullopt,
+        .hbm = std::nullopt,
+    };
+    mca_json = addc::mca::to_json(mca);
+    if (mca_json["error_location"]["socket"] != 2U ||
+        mca_json["error_location"]["socket_id"] != 5U)
+    {
+        return 11;
     }
 
 #if defined(ADDC_HAS_VENICE) || defined(ADDC_HAS_MI400)
