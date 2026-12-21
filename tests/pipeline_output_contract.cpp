@@ -81,20 +81,21 @@ int main()
     // socket_id is always present; null when not set.
     addc::mca::DecodedMca mca;
     auto mca_json = addc::mca::to_json(mca);
-    if (!mca_json["error_location"].contains("socket_id") ||
+    if (mca_json["error_location"].contains("socket") ||
+        !mca_json["error_location"].contains("socket_id") ||
         !mca_json["error_location"]["socket_id"].is_null())
     {
         return 10;
     }
     mca.location = addc::mca::ErrorLocation{
-        .socket = 2U,
         .socket_id = 5U,
         .die = std::nullopt,
         .cpu = std::nullopt,
         .hbm = std::nullopt,
+        .dram = std::nullopt,
     };
     mca_json = addc::mca::to_json(mca);
-    if (mca_json["error_location"]["socket"] != 2U ||
+    if (mca_json["error_location"].contains("socket") ||
         mca_json["error_location"]["socket_id"] != 5U)
     {
         return 11;

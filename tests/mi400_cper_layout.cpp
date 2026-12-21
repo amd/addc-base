@@ -6,6 +6,8 @@
 // section, and AMD Scale Up section.
 #include "../src/addc-cper-parser/sections/cper-section-amd-gpu-common.hpp"
 #include "../src/addc-cper-parser/sections/cper-section-amd-gpu-runtime.hpp"
+#include "../src/addc-cper-parser/sections/cper-section-amd-mi400-mtl.hpp"
+#include "addc/cper/amd_section_ids.hpp"
 #include "addc/common.hpp"
 #include "addc/detail/format.hpp"
 #include "addc/cper/parser.hpp"
@@ -701,6 +703,37 @@ void checkFruIdCuid()
     }
 }
 
+void checkMtlScalableGuid()
+{
+    using addc::cper::sections::parse_amd_mi400_mtl;
+    const Bytes body(8U * 1024U, 0U);
+
+    // Legacy GUID: the section type carries the scalable GUID.
+    addc::cper::SectionDescriptor legacy{};
+    legacy.section_type.d1 = 0x00001000U;
+    legacy.section_type.d2 = 0x1022U;
+    const auto legacy_j = parse_amd_mi400_mtl(body, legacy);
+    check(legacy_j["scalableGuid"].value("mpxId", 0U) == 2U,
+          "legacy MTL scalable GUID comes from the section type");
+
+    // Static GUID: the FRU ID carries the scalable GUID.
+    addc::cper::SectionDescriptor fixed{};
+    fixed.section_type = addc::cper::kAmdMtlGuid;
+    fixed.fru_id.d1 = 0x00001800U;
+    fixed.fru_id.d2 = 0x1022U;
+    fixed.sec_valid_mask = 0x3U;
+    const auto fixed_j = parse_amd_mi400_mtl(body, fixed);
+    check(fixed_j["scalableGuid"].value("mpxId", 0U) == 3U,
+          "static-GUID MTL scalable GUID comes from the FRU ID");
+    check(fixed_j["scalableGuid"].value("vendorId", "") == "0x1022",
+          "static-GUID MTL vendor ID comes from the FRU ID");
+
+    // Static GUID without a valid FRU ID: no scalable GUID.
+    fixed.sec_valid_mask = 0x2U;
+    check(!parse_amd_mi400_mtl(body, fixed).contains("scalableGuid"),
+          "static-GUID MTL without a valid FRU ID has no scalable GUID");
+}
+
 } // namespace
 
 int main()
@@ -710,5 +743,6 @@ int main()
     checkCrashdumpPipeline();
     checkScaleUpPipeline();
     checkFruIdCuid();
+    checkMtlScalableGuid();
     return failures == 0 ? 0 : 1;
 }

@@ -18,6 +18,10 @@ The schema version follows these rules:
   meaning, reinterpret an existing value, or make an optional field required.
 - A minor change is required for backward-compatible optional fields or new
   enum values. Consumers must ignore optional fields they do not understand.
+- A minor release may consolidate related fields under one name if the
+  contract documents the removed keys, replacement paths and value changes.
+  Consumers must check the full schema version before reading affected fields.
+  This exception applies to the socket migration in 3.7.0.
 - A patch change may clarify documentation or correct output without changing
   the documented shape, type, or meaning.
 
@@ -26,6 +30,19 @@ APIs project ordered integer AFIDs and their event FRU from that report; they do
 not reparse serialized JSON or apply separate precedence rules. Any deliberate
 schema change requires updated golden/schema tests, API fixtures, and a corpus
 difference classification before release.
+
+## MCA error location and boot reports (schema 3.7.0)
+
+- `event_report.error_location.socket` is removed. Use `socket_id`.
+- `event_report.error_location.socket_id` is the socket ID. It is `null` when
+  the decoder does not know it.
+- In boot reports, read `socket_id` in place of `socket` on each report.
+- For Genoa, Turin and MI300/MI350, read the former MCA `socket` value
+  from `socket_id`. Venice retains its existing ID. Embedded 2005 retains
+  its former socket value of 0. Base reports `null` for unknown IDs.
+- MI400 GPU MCA reports retain the physical ID (4 through 7). The removed
+  `socket` was the EAM index. For a valid ID, compute it as `7 - socket_id`.
+  Other values produce `null`.
 
 ## MCA error location (schema 3.6.0)
 
