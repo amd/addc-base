@@ -1,5 +1,6 @@
 // Copyright (c) Advanced Micro Devices, Inc., or its affiliates.
 // SPDX-License-Identifier: MIT
+#include "addc/cper/amd_section_ids.hpp"
 #include "addc/cper/section_dispatch.hpp"
 
 int main()
@@ -72,6 +73,28 @@ int main()
         addc::cper::SectionKind::AmdEpycMtl)
     {
         return 4;
+    }
+
+    // The static MTL GUID selects MI400 Series by revision and length.
+    addc::cper::SectionDescriptor mtl_guid_mi400{};
+    mtl_guid_mi400.section_type = addc::cper::kAmdMtlGuid;
+    mtl_guid_mi400.revision_major = 0x32U;
+    mtl_guid_mi400.section_length = 8U * 1024U;
+    if (addc::cper::classify_section(header, mtl_guid_mi400).kind !=
+        addc::cper::SectionKind::AmdMi400Mtl)
+    {
+        return 8;
+    }
+#endif
+
+#if defined(ADDC_PARSER_HAS_CPU) || defined(ADDC_HAS_MI400)
+    // The static MTL GUID matches EPYC MTL on its own, whatever the revision.
+    addc::cper::SectionDescriptor mtl_guid{};
+    mtl_guid.section_type = addc::cper::kAmdMtlGuid;
+    if (addc::cper::classify_section(header, mtl_guid).kind !=
+        addc::cper::SectionKind::AmdEpycMtl)
+    {
+        return 7;
     }
 #endif
     return 0;
